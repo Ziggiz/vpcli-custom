@@ -1,0 +1,20 @@
+#compdef vpcli
+
+_vpcli() {
+    local -a profiles
+    local profiles_dir="${HOME}/Library/Application Support/Vivaldi-Profiles"
+
+    if [[ -d "${profiles_dir}" ]]; then
+        profiles=("${(@f)$(find "${profiles_dir}" -maxdepth 1 -mindepth 1 -type d ! -name '.*' -exec basename {} \;)}")
+    fi
+
+    _arguments \
+        '-l[List all profiles]' \
+        '-s[Sync bookmark folders from template to all profiles]' \
+        '-n[No New mode - do not create new profiles]' \
+        '-d[Set profile as default]' \
+        '-c[Copy from source profile]:source profile:($profiles)' \
+        '*:profile:($profiles)'
+}
+
+_vpcli "$@"
