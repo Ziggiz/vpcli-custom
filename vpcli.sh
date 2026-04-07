@@ -316,6 +316,157 @@ PYEOF
     exit 0
 }
 
+function selectProfile() {
+    #| Interactive profile selector with arrow keys and type-to-filter
+    local -a all_profiles=()
+    local -a filtered=()
+
+    for f in "${vpcli_path}/"*; do
+        [[ -d "$f" ]] || continue
+        local name="${f##/*/}"
+        [[ "${name}" == .* ]] && continue
+        all_profiles+=("${name}")
+    done
+
+    [[ ${#all_profiles[@]} -eq 0 ]] && errorExit "No profiles found in ${vpcli_path}"
+
+    local filter=""
+    local selected=0
+    local key=""
+
+    function render_menu() {
+        #| Build filtered list
+        filtered=()
+        for p in "${all_profiles[@]}"; do
+            if [[ -z "${filter}" ]] || [[ "${p,,}" == *"${filter,,}"* ]]; then
+                filtered+=("${p}")
+            fi
+        done
+
+        #| Clamp selection
+        if [[ ${selected} -ge ${#filtered[@]} ]]; then
+            selected=$(( ${#filtered[@]} - 1 ))
+        fi
+        [[ ${selected} -lt 0 ]] && selected=0
+
+        #| Get terminal height for scrolling
+        local term_lines
+        term_lines=$(tput lines 2>/dev/null || echo 24)
+        local max_visible=$(( term_lines - 6 ))
+        [[ ${max_visible} -lt 5 ]] && max_visible=5
+
+        #| Calculate scroll window
+        local scroll_start=0
+        if [[ ${#filtered[@]} -gt ${max_visible} ]]; then
+            scroll_start=$(( selected - max_visible / 2 ))
+            [[ ${scroll_start} -lt 0 ]] && scroll_start=0
+            local max_start=$(( ${#filtered[@]} - max_visible ))
+            [[ ${scroll_start} -gt ${max_start} ]] && scroll_start=${max_start}
+        fi
+
+        #| Clear and draw
+        tput clear
+        echo $'\e[1;36m:: Vivaldi Profiles CLI :: \e[0m\e[1mSelect Profile \e[1;36m:::>\e[0m'
+        echo ""
+        if [[ -n "${filter}" ]]; then
+            echo $'\e[1;36mFilter: \e[0m\e[1m'"${filter}"$'\e[0m'
+        else
+            echo $'\e[90mType to filter, arrows to navigate, Enter to select, ? for help\e[0m'
+        fi
+        echo ""
+
+        local i
+        local end=$(( scroll_start + max_visible ))
+        [[ ${end} -gt ${#filtered[@]} ]] && end=${#filtered[@]}
+
+        if [[ ${scroll_start} -gt 0 ]]; then
+            echo $'\e[90m  ... ('"${scroll_start}"$' more above)\e[0m'
+        fi
+
+        for (( i=scroll_start; i<end; i++ )); do
+            if [[ ${i} -eq ${selected} ]]; then
+                echo $'\e[1;36m> '"${filtered[$i]}"$'\e[0m'
+            else
+                echo "  ${filtered[$i]}"
+            fi
+        done
+
+        if [[ ${end} -lt ${#filtered[@]} ]]; then
+            echo $'\e[90m  ... ('"$(( ${#filtered[@]} - end ))"$' more below)\e[0m'
+        fi
+
+        echo ""
+        echo $'\e[90m'"${#filtered[@]}/${#all_profiles[@]} profiles"$'\e[0m'
+    }
+
+    #| Hide cursor and setup cleanup
+    tput civis 2>/dev/null
+    trap 'tput cnorm 2>/dev/null; stty sane 2>/dev/null' EXIT INT TERM
+
+    render_menu
+
+    while true; do
+        #| Read a single character
+        IFS= read -rsn1 key
+
+        case "${key}" in
+            $'\x1b')
+                #| Escape sequence - read next two chars
+                read -rsn2 -t 0.1 key
+                case "${key}" in
+                    '[A') #| Up arrow
+                        (( selected > 0 )) && (( selected-- ))
+                        ;;
+                    '[B') #| Down arrow
+                        (( selected < ${#filtered[@]} - 1 )) && (( selected++ ))
+                        ;;
+                    *)
+                        #| Plain Escape - exit
+                        tput cnorm 2>/dev/null
+                        echo ""
+                        exit 0
+                        ;;
+                esac
+                ;;
+            '')
+                #| Enter key
+                if [[ ${#filtered[@]} -gt 0 ]]; then
+                    local chosen="${filtered[$selected]}"
+                    tput cnorm 2>/dev/null
+                    tput clear
+                    echo "Opening: ${chosen}"
+                    vpcli_name="${chosen}"
+                    vpcli_profile="${vpcli_path}/${vpcli_name}"
+                    open -n -a /Applications/Vivaldi.app --args --user-data-dir="${vpcli_profile}" || errorExit "Couldn't open Vivaldi with profile ${vpcli_name}!"
+                    exit 0
+                fi
+                ;;
+            $'\x7f'|$'\x08')
+                #| Backspace
+                if [[ -n "${filter}" ]]; then
+                    filter="${filter%?}"
+                    selected=0
+                fi
+                ;;
+            '?')
+                #| Show help
+                tput cnorm 2>/dev/null
+                tput clear
+                displayHelp
+                ;;
+            *)
+                #| Printable character - add to filter
+                if [[ "${key}" =~ [[:print:]] ]]; then
+                    filter="${filter}${key}"
+                    selected=0
+                fi
+                ;;
+        esac
+
+        render_menu
+    done
+}
+
 function makeDefault() {
     [[ ! -d "${vpcli_default}" ]] && errorExit "Default profile ${vpcli_default} does not exist or is not a directory. Update your Vivaldi Profiles CLI configuration."
     [[ ! -d "${vpcli_profile}" ]] && errorExit "You can only make an established profile the default. Please create ${vpcli_default} without the -d flag and then run this again."
@@ -345,7 +496,7 @@ function makeDefault() {
 }
 
 if [ $# -eq 0 ]; then
-    displayHelp
+    selectProfile
 fi
 
 vpcli_no_new=0
