@@ -412,7 +412,7 @@ function selectProfile() {
         case "${key}" in
             $'\x1b')
                 #| Escape sequence - read next two chars
-                read -rsn2 -t 0.1 key
+                read -rsn2 -t 1 key
                 case "${key}" in
                     '[A') #| Up arrow
                         (( selected > 0 )) && (( selected-- ))
